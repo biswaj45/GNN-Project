@@ -98,7 +98,7 @@ class GraphSAGEFraudDetector(nn.Module):
         self.convs.append(GATConv(hidden_channels, hidden_channels, heads=1, dropout=dropout))
         self.batch_norms.append(nn.BatchNorm1d(hidden_channels))
         
-        # Classification head
+        # Classification head (single output for BCEWithLogitsLoss)
         self.classifier = nn.Sequential(
             nn.Linear(hidden_channels, hidden_channels // 2),
             nn.ReLU(),
@@ -106,7 +106,7 @@ class GraphSAGEFraudDetector(nn.Module):
             nn.Linear(hidden_channels // 2, hidden_channels // 4),
             nn.ReLU(),
             nn.Dropout(dropout),
-            nn.Linear(hidden_channels // 4, 2)  # Binary classification: fraud vs legitimate
+            nn.Linear(hidden_channels // 4, 1)  # Single logit for binary classification with BCEWithLogitsLoss
         )
         
         # Attention weights for layer aggregation
@@ -121,7 +121,7 @@ class GraphSAGEFraudDetector(nn.Module):
             edge_attr: Edge weights [num_edges, 1] (optional)
             return_embeddings: If True, return node embeddings instead of predictions
         Returns:
-            logits: Class predictions [num_nodes, 2] or embeddings [num_nodes, hidden_channels]
+            logits: Class predictions [num_nodes, 1] or embeddings [num_nodes, hidden_channels]
         """
         # Learn edge weights if enabled
         if self.learn_edge_weights and edge_attr is not None:
@@ -177,37 +177,46 @@ class GraphSAGEFraudDetector(nn.Module):
 
 class FraudDetectionLoss(nn.Module):
     """
-    Custom loss function for fraud detection
-    Combines cross-entropy with class balancing and edge regularization
+    Custom loss function for fraud detection using BCEWithLogitsLoss with pos_weight
+    Combines BCE loss with class balancing via pos_weight and edge regularization
     """
-    def __init__(self, fraud_weight=10.0, edge_reg_weight=0.01):
+    def __init__(self, pos_weight=65.0, edge_reg_weight=0.01):
         """
         Args:
-            fraud_weight: Weight for fraud class (to handle imbalance)
+            pos_weight: Weight for positive (fraud) class to handle imbalance
+                       Should be ratio of negatives to positives (e.g., 9850/150 ≈ 65 for 1.5% fraud)
             edge_reg_weight: Regularization weight for edge weights
         """
         super(FraudDetectionLoss, self).__init__()
-        self.fraud_weight = fraud_weight
+        self.pos_weight = torch.tensor([pos_weight])
         self.edge_reg_weight = edge_reg_weight
         
-        # Weighted cross-entropy
-        self.ce_loss = nn.CrossEntropyLoss(
-            weight=torch.tensor([1.0, fraud_weight])
-        )
+        # BCE with logits loss (includes sigmoid, numerically stable)
+        # pos_weight will be set in forward() to ensure correct device
+        self.bce_loss = None
     
     def forward(self, logits, labels, edge_weights=None):
         """
         Compute combined loss
         Args:
-            logits: Model predictions [num_nodes, 2]
-            labels: True labels [num_nodes]
+            logits: Model predictions [num_nodes, 1] (raw logits before sigmoid)
+            labels: True labels [num_nodes] (0 or 1)
             edge_weights: Learned edge weights (optional)
         Returns:
             loss: Combined loss value
             loss_dict: Dictionary with loss components
         """
+        # Initialize BCE loss with pos_weight on correct device (first time)
+        if self.bce_loss is None:
+            self.bce_loss = nn.BCEWithLogitsLoss(
+                pos_weight=self.pos_weight.to(logits.device)
+            )
+        
+        # Convert labels to float for BCE loss
+        labels_float = labels.float().unsqueeze(1)
+        
         # Classification loss
-        classification_loss = self.ce_loss(logits, labels)
+        classification_loss = self.bce_loss(logits, labels_float)
         
         # Edge regularization (encourage sparse edge weights)
         if edge_weights is not None and self.edge_reg_weight > 0:
@@ -310,7 +319,7 @@ def test_model():
     print(f"  Edge weights shape: {edge_weights.shape}")
     
     # Test loss function
-    loss_fn = FraudDetectionLoss(fraud_weight=10.0)
+    loss_fn = FraudDetectionLoss(pos_weight=65.0)
     loss, loss_dict = loss_fn(logits, y, edge_weights)
     
     print(f"\n✓ Loss computation successful!")
