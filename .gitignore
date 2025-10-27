@@ -1,3 +1,18 @@
+# Data files
+data/*.csv
+data/*.json
+*.pkl
+
+# Models
+models/*.pt
+models/*.pth
+models/*.h5
+
+# Neo4j
+neo4j_data/
+neo4j_logs/
+neo4j_import/
+
 # Python
 __pycache__/
 *.py[cod]
@@ -7,6 +22,8 @@ __pycache__/
 env/
 venv/
 ENV/
+env.bak/
+venv.bak/
 build/
 develop-eggs/
 dist/
@@ -29,14 +46,18 @@ wheels/
 *.swp
 *.swo
 *~
+.DS_Store
+
+# Environment
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Logs
+logs/
+*.log
 
 # OS
-.DS_Store
 Thumbs.db
-
-# Project specific
-data/
-logs/
-checkpoints/
-*.pth
-*.pkl

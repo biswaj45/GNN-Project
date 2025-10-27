@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  neo4j:
+    image: neo4j:5.14-community
+    container_name: gnn-neo4j
+    ports:
+      - "7474:7474"  # HTTP
+      - "7687:7687"  # Bolt
+    environment:
+      - NEO4J_AUTH=neo4j/frauddetection123
+      - NEO4J_PLUGINS=["apoc"]
+      - NEO4J_dbms_memory_heap_max__size=2G
+      - NEO4J_dbms_memory_pagecache_size=1G
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+      - neo4j_import:/var/lib/neo4j/import
+    networks:
+      - gnn-network
+    healthcheck:
+      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "frauddetection123", "RETURN 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Placeholder for fraud detection API (to be added later)
+  # fraud-api:
+  #   build: .
+  #   container_name: gnn-fraud-api
+  #   ports:
+  #     - "8000:8000"
+  #   depends_on:
+  #     - neo4j
+  #   networks:
+  #     - gnn-network
+
+volumes:
+  neo4j_data:
+  neo4j_logs:
+  neo4j_import:
+
+networks:
+  gnn-network:
+    driver: bridge
